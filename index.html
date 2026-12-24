@@ -84,18 +84,39 @@ const players=[
 ];
 const keys=['tempo','defense','flex','system','star','rotation','emotion'];
 function playerFit(p,counts){
- const answerTotal=keys.reduce((sum,k)=>sum+(counts[k]||0),0)||1;
- const profileTotal=keys.reduce((sum,k)=>sum+(p.profile[k]||0),0)||1;
- // 사용자 선호도와 선수 프로필을 각각 전체 비중 100%로 정규화해 비교합니다.
- const distance=keys.reduce((sum,k)=>{
-  const preference=(counts[k]||0)/answerTotal;
-  const playerStyle=(p.profile[k]||0)/profileTotal;
-  return sum+Math.abs(preference-playerStyle);
- },0);
- return Math.max(0,Math.round(100-distance/2*100));
+ // 문항마다 특정 성향이 선택지에 더 자주 등장하는 편향을 먼저 보정합니다.
+ // 각 성향이 선택지에 등장한 확률을 기준으로 기대 선택 횟수와 분산을 계산합니다.
+ const expected=Object.fromEntries(keys.map(k=>[k,0]));
+ const variance=Object.fromEntries(keys.map(k=>[k,0]));
+ questions.forEach(q=>{
+  keys.forEach(k=>{
+   const probability=q.a.filter(a=>a[0]===k).length/q.a.length;
+   expected[k]+=probability;
+   variance[k]+=probability*(1-probability);
+  });
+ });
+ const signal=keys.map(k=>((counts[k]||0)-expected[k])/Math.sqrt(variance[k]||1));
+ const signalNorm=Math.sqrt(signal.reduce((sum,v)=>sum+v*v,0))||1;
+ const userVector=signal.map(v=>v/signalNorm);
+
+ // 한 선수 내부가 아니라 전체 선수 후보군의 축별 평균/표준편차를 기준으로 보정합니다.
+ // 특정 선수의 프로필이 모든 축에서 높거나 낮다는 이유만으로 계속 유리/불리해지는 현상을 줄입니다.
+ const profileMeans=keys.map(k=>players.reduce((sum,player)=>sum+(player.profile[k]||0),0)/players.length);
+ const profileStds=keys.map((k,i)=>{
+  const variance=players.reduce((sum,player)=>sum+Math.pow((player.profile[k]||0)-profileMeans[i],2),0)/players.length;
+  return Math.sqrt(variance)||1;
+ });
+ const playerVector=keys.map((k,i)=>((p.profile[k]||0)-profileMeans[i])/profileStds[i]);
+ const profileNorm=Math.sqrt(playerVector.reduce((sum,v)=>sum+v*v,0))||1;
+
+ // -1~1 유사도. 절대 점수 차이보다 응답 패턴과 선수 유형의 방향성이 중요합니다.
+ return userVector.reduce((sum,v,i)=>sum+v*(playerVector[i]/profileNorm),0);
 }
 function renderPlayerMatch(counts){
- const ranked=players.map(p=>({...p,fit:playerFit(p,counts)})).sort((a,b)=>b.fit-a.fit||a.name.localeCompare(b.name,'ko'));
+ const ranked=players.map(p=>({...p,similarity:playerFit(p,counts)}))
+  .sort((a,b)=>b.similarity-a.similarity||a.name.localeCompare(b.name,'ko'));
+ // 점수는 55~85점 범위로 압축해 선수 간 점수 차이가 과장되지 않게 표시합니다.
+ ranked.forEach(p=>p.fit=Math.max(55,Math.min(85,Math.round(70+p.similarity*12))));
  const best=ranked[0],worst=ranked[ranked.length-1];
  [['best',best],['worst',worst]].forEach(([prefix,p])=>{
   document.getElementById(prefix+'PlayerName').textContent=p.name;
