@@ -83,7 +83,17 @@ const players=[
 {name:'변준형',team:'안양 정관장 레드부스터스 · 국내',type:'경기 조율과 돌파를 겸하는 포인트가드',stats:['11.7점','2.5리바운드','5.5어시스트'],profile:{tempo:3,defense:2,flex:5,system:4,star:3,rotation:2,emotion:2},basis:'볼 운반과 경기 조율, 상황에 따른 판단을 중시하는 성향과 가깝습니다.'}
 ];
 const keys=['tempo','defense','flex','system','star','rotation','emotion'];
-function playerFit(p,counts){let total=0;keys.forEach(k=>{const preference=counts[k]/15*5;total+=Math.abs(preference-(p.profile[k]||0))});return Math.max(0,Math.round(100-total/(keys.length*5)*100))}
+function playerFit(p,counts){
+ const answerTotal=keys.reduce((sum,k)=>sum+(counts[k]||0),0)||1;
+ const profileTotal=keys.reduce((sum,k)=>sum+(p.profile[k]||0),0)||1;
+ // 사용자 선호도와 선수 프로필을 각각 전체 비중 100%로 정규화해 비교합니다.
+ const distance=keys.reduce((sum,k)=>{
+  const preference=(counts[k]||0)/answerTotal;
+  const playerStyle=(p.profile[k]||0)/profileTotal;
+  return sum+Math.abs(preference-playerStyle);
+ },0);
+ return Math.max(0,Math.round(100-distance/2*100));
+}
 function renderPlayerMatch(counts){
  const ranked=players.map(p=>({...p,fit:playerFit(p,counts)})).sort((a,b)=>b.fit-a.fit||a.name.localeCompare(b.name,'ko'));
  const best=ranked[0],worst=ranked[ranked.length-1];
